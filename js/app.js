@@ -227,6 +227,109 @@ async function syncDailyNotifications({ notifyErrors = false } = {}) {
   }
 }
 
+function mergeAreaLists(primary = [], secondary = []) {
+  const seen = new Set();
+  const out = [];
+  for (const list of [primary, secondary]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const clean = String(item || '').trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(clean);
+      }
+    }
+  }
+  return out;
+}
+
+function getSyncedSettingsPayload(settings = state.settings) {
+  return {
+    weeklyGoal: Number(settings.weeklyGoal) || 200,
+    dailyReminderEnabled: settings.dailyReminderEnabled !== false,
+    dailyReminderTime: settings.dailyReminderTime || '09:00',
+    dailyReminderRepeatHours: Number(settings.dailyReminderRepeatHours) || 0,
+    dailyReminderUntil: settings.dailyReminderUntil || '22:00',
+    customAreas: Array.isArray(settings.customAreas) ? settings.customAreas : [],
+    updatedAt: Number(settings.settingsUpdatedAt) || Date.now()
+  };
+}
+
+async function pushSyncedSettings({ notifyErrors = false } = {}) {
+  if (state.mode !== 'google') return;
+  try {
+    await calendarStore.saveSettings(getSyncedSettingsPayload());
+  } catch (err) {
+    if (err.message === 'TOKEN_EXPIRED') {
+      el.reconnectBanner.classList.remove('hidden');
+      if (notifyErrors) showToast('Google session expired. Please reconnect.');
+    } else if (notifyErrors) {
+      showToast(err.message || 'Could not sync settings to Google Calendar');
+    }
+  }
+}
+
+async function reconcileRemoteSettings(remoteSettings) {
+  const localUpdatedAt = Number(state.settings.settingsUpdatedAt) || 0;
+
+  if (!remoteSettings) {
+    // Existing or brand-new calendar has no synced settings yet — seed it from this device
+    const stamped = localUpdatedAt || Date.now();
+    if (!localUpdatedAt) {
+      state.settings = saveSettings({ settingsUpdatedAt: stamped });
+    }
+    await pushSyncedSettings();
+    return;
+  }
+
+  const remoteUpdatedAt = Number(remoteSettings.updatedAt) || 0;
+
+  if (remoteUpdatedAt > localUpdatedAt) {
+    const mergedAreas = mergeAreaLists(remoteSettings.customAreas, state.settings.customAreas);
+    const hasExtraLocalAreas = mergedAreas.length > (remoteSettings.customAreas || []).length;
+    const nextStamp = hasExtraLocalAreas
+      ? Math.max(Date.now(), remoteUpdatedAt + 1)
+      : remoteUpdatedAt;
+
+    state.settings = saveSettings({
+      ...(remoteSettings.weeklyGoal !== undefined ? { weeklyGoal: remoteSettings.weeklyGoal } : {}),
+      ...(remoteSettings.dailyReminderEnabled !== undefined
+        ? { dailyReminderEnabled: remoteSettings.dailyReminderEnabled }
+        : {}),
+      ...(remoteSettings.dailyReminderTime !== undefined
+        ? { dailyReminderTime: remoteSettings.dailyReminderTime }
+        : {}),
+      ...(remoteSettings.dailyReminderRepeatHours !== undefined
+        ? { dailyReminderRepeatHours: remoteSettings.dailyReminderRepeatHours }
+        : {}),
+      ...(remoteSettings.dailyReminderUntil !== undefined
+        ? { dailyReminderUntil: remoteSettings.dailyReminderUntil }
+        : {}),
+      customAreas: mergedAreas,
+      settingsUpdatedAt: nextStamp
+    });
+
+    if (!el.settingsModal.classList.contains('hidden')) {
+      syncSettingsModalFields();
+    }
+
+    if (hasExtraLocalAreas) {
+      await pushSyncedSettings();
+    }
+    return;
+  }
+
+  if (localUpdatedAt > remoteUpdatedAt) {
+    const mergedAreas = mergeAreaLists(state.settings.customAreas, remoteSettings.customAreas);
+    if (mergedAreas.length > (state.settings.customAreas || []).length) {
+      state.settings = saveSettings({ customAreas: mergedAreas });
+    }
+    await pushSyncedSettings();
+  }
+}
+
 async function refreshData() {
   const todayKey = getTodayKey();
 
@@ -237,6 +340,7 @@ async function refreshData() {
       if (result.calendarId && result.calendarId !== state.settings.calendarId) {
         state.settings = saveSettings({ calendarId: result.calendarId });
       }
+      await reconcileRemoteSettings(result.remoteSettings);
       state.series = result.series;
       state.occurrences = result.occurrences;
       state.lastSyncedAt = new Date();
@@ -463,13 +567,15 @@ function rememberCustomArea(area) {
       !(state.settings.customAreas || []).some((a) => a.toLowerCase() === matched.toLowerCase())
     ) {
       const nextCustom = [...(state.settings.customAreas || []), matched];
-      state.settings = saveSettings({ customAreas: nextCustom });
+      state.settings = saveSettings({ customAreas: nextCustom, settingsUpdatedAt: Date.now() });
+      pushSyncedSettings();
     }
     return matched;
   }
 
   const nextCustom = [...(state.settings.customAreas || []), clean];
-  state.settings = saveSettings({ customAreas: nextCustom });
+  state.settings = saveSettings({ customAreas: nextCustom, settingsUpdatedAt: Date.now() });
+  pushSyncedSettings();
   return clean;
 }
 
@@ -1667,7 +1773,7 @@ function updateReminderSettingsUI() {
   }
 }
 
-function openSettingsModal() {
+function syncSettingsModalFields() {
   el.settingClientId.value = state.settings.googleClientId || '';
   el.settingReminderEnabled.checked = state.settings.dailyReminderEnabled !== false;
   el.settingReminderTime.value = state.settings.dailyReminderTime || '09:00';
@@ -1681,6 +1787,10 @@ function openSettingsModal() {
   el.settingWeeklyGoal.value = String(state.settings.weeklyGoal || 150);
   el.settingTheme.value = state.settings.theme || 'auto';
   el.settingSound.checked = state.settings.soundEnabled !== false;
+}
+
+function openSettingsModal() {
+  syncSettingsModalFields();
   el.currentOriginCode.textContent = location.origin === 'null' ? 'http://localhost:8080' : location.origin;
 
   const isConnected = state.mode === 'google';
@@ -2180,12 +2290,14 @@ function bindEvents() {
       dailyReminderEnabled: enabled,
       dailyReminderTime: time,
       dailyReminderRepeatHours: repeatHours,
-      dailyReminderUntil: untilTime
+      dailyReminderUntil: untilTime,
+      settingsUpdatedAt: Date.now()
     });
 
     const slots = buildReminderSlots(time, repeatHours, untilTime);
     const summaryLabel = slots.length > 1 ? slots.join(', ') : slots[0];
     if (state.mode === 'google') {
+      await pushSyncedSettings({ notifyErrors: true });
       await syncDailyNotifications({ notifyErrors: true });
       showToast(enabled ? `Notifications set to ${summaryLabel}` : 'Daily notifications disabled');
     } else {
@@ -2198,10 +2310,11 @@ function bindEvents() {
   el.settingReminderRepeat.addEventListener('change', handleDailyReminderChange);
   el.settingReminderUntil.addEventListener('change', handleDailyReminderChange);
 
-  el.settingWeeklyGoal.addEventListener('change', () => {
+  el.settingWeeklyGoal.addEventListener('change', async () => {
     const val = Math.max(20, parseInt(el.settingWeeklyGoal.value, 10) || 150);
-    state.settings = saveSettings({ weeklyGoal: val });
+    state.settings = saveSettings({ weeklyGoal: val, settingsUpdatedAt: Date.now() });
     recomputeAndRender();
+    await pushSyncedSettings({ notifyErrors: true });
   });
 
   el.settingTheme.addEventListener('change', () => {

@@ -21,7 +21,8 @@ const DEFAULT_SETTINGS = {
   dailyReminderTime: '09:00',
   dailyReminderRepeatHours: 6, // 0 = off, or hours between follow-up reminders
   dailyReminderUntil: '22:00',
-  customAreas: []
+  customAreas: [],
+  settingsUpdatedAt: 0
 };
 
 export function loadSettings() {

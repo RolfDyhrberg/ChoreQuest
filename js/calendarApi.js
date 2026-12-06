@@ -13,6 +13,9 @@ import {
 const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar';
 const CALENDAR_API = 'https://www.googleapis.com/calendar/v3';
 const CALENDAR_NAME = 'Chore Quest';
+const DEFAULT_CALENDAR_DESCRIPTION = 'Recurring household chores & reminders managed by Chore Quest.';
+const SETTINGS_MARKER_START = '[chore-quest-settings:';
+const SETTINGS_MARKER_END = ']';
 const TOKEN_STORAGE_KEY = 'choreQuest.googleToken.v1';
 const COMPLETED_PREFIX = '✓ ';
 const SKIPPED_PREFIX = '⊘ ';
@@ -215,6 +218,95 @@ export function buildDailyDigestPlan(occurrences, todayKey = getTodayKey(), hori
   return plan;
 }
 
+function sanitizeCustomAreas(areas) {
+  if (!Array.isArray(areas)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of areas) {
+    const clean = String(item || '').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function sanitizeSyncedSettings(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+
+  if (Number.isFinite(Number(raw.weeklyGoal)) && Number(raw.weeklyGoal) >= 20) {
+    out.weeklyGoal = Math.round(Number(raw.weeklyGoal));
+  }
+  if (typeof raw.dailyReminderEnabled === 'boolean') {
+    out.dailyReminderEnabled = raw.dailyReminderEnabled;
+  }
+  if (typeof raw.dailyReminderTime === 'string' && /^\d{2}:\d{2}$/.test(raw.dailyReminderTime)) {
+    out.dailyReminderTime = raw.dailyReminderTime;
+  }
+  if (Number.isFinite(Number(raw.dailyReminderRepeatHours)) && Number(raw.dailyReminderRepeatHours) >= 0) {
+    out.dailyReminderRepeatHours = Math.round(Number(raw.dailyReminderRepeatHours));
+  }
+  if (typeof raw.dailyReminderUntil === 'string' && /^\d{2}:\d{2}$/.test(raw.dailyReminderUntil)) {
+    out.dailyReminderUntil = raw.dailyReminderUntil;
+  }
+  if (Array.isArray(raw.customAreas)) {
+    out.customAreas = sanitizeCustomAreas(raw.customAreas);
+  }
+  if (Number.isFinite(Number(raw.updatedAt)) && Number(raw.updatedAt) >= 0) {
+    out.updatedAt = Math.round(Number(raw.updatedAt));
+  } else {
+    out.updatedAt = 0;
+  }
+
+  return Object.keys(out).length > 1 ? out : null;
+}
+
+export function parseCalendarSettings(description) {
+  if (typeof description !== 'string' || !description) return null;
+  const startIdx = description.lastIndexOf(SETTINGS_MARKER_START);
+  if (startIdx === -1) return null;
+  const jsonStart = startIdx + SETTINGS_MARKER_START.length;
+  const endIdx = description.lastIndexOf(SETTINGS_MARKER_END);
+  if (endIdx <= jsonStart) return null;
+
+  try {
+    const parsed = JSON.parse(description.slice(jsonStart, endIdx));
+    return sanitizeSyncedSettings(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function formatCalendarDescription(existingDescription, settings) {
+  let base = typeof existingDescription === 'string' ? existingDescription : '';
+  const startIdx = base.lastIndexOf(SETTINGS_MARKER_START);
+  if (startIdx !== -1) {
+    base = base.slice(0, startIdx);
+  }
+  base = base.trim() || DEFAULT_CALENDAR_DESCRIPTION;
+
+  const payload = {
+    v: 1,
+    weeklyGoal: Math.max(20, Math.round(Number(settings.weeklyGoal) || 200)),
+    dailyReminderEnabled: settings.dailyReminderEnabled !== false,
+    dailyReminderTime: /^\d{2}:\d{2}$/.test(settings.dailyReminderTime || '')
+      ? settings.dailyReminderTime
+      : '09:00',
+    dailyReminderRepeatHours: Math.max(0, Math.round(Number(settings.dailyReminderRepeatHours) || 0)),
+    dailyReminderUntil: /^\d{2}:\d{2}$/.test(settings.dailyReminderUntil || '')
+      ? settings.dailyReminderUntil
+      : '22:00',
+    customAreas: sanitizeCustomAreas(settings.customAreas),
+    updatedAt: Math.round(Number(settings.updatedAt) || Date.now())
+  };
+
+  return `${base}\n\n${SETTINGS_MARKER_START}${JSON.stringify(payload)}${SETTINGS_MARKER_END}`;
+}
+
 export class GoogleCalendarStore {
   constructor() {
     this.clientId = '';
@@ -222,6 +314,8 @@ export class GoogleCalendarStore {
     this.token = readStoredToken();
     this.digestEvents = new Map(); // digestDate -> raw event[]
     this.noisyMasterIds = []; // legacy chore events still carrying per-task reminders
+    this.calendarDescription = '';
+    this.remoteSettings = null;
     this._digestSyncPromise = null;
     this._pendingDigestArgs = null;
   }
@@ -281,6 +375,8 @@ export class GoogleCalendarStore {
       }
     }
     this.token = null;
+    this.calendarDescription = '';
+    this.remoteSettings = null;
     writeStoredToken(null);
   }
 
@@ -321,7 +417,9 @@ export class GoogleCalendarStore {
     // Verify cached calendarId still exists
     if (this.calendarId) {
       try {
-        await this.apiFetch(`/calendars/${encodeURIComponent(this.calendarId)}`);
+        const cal = await this.apiFetch(`/calendars/${encodeURIComponent(this.calendarId)}`);
+        this.calendarDescription = cal?.description || '';
+        this.remoteSettings = parseCalendarSettings(this.calendarDescription);
         return this.calendarId;
       } catch (err) {
         if (err.message === 'TOKEN_EXPIRED') throw err;
@@ -334,6 +432,8 @@ export class GoogleCalendarStore {
     const existing = (list.items || []).find((c) => c.summary === CALENDAR_NAME);
     if (existing) {
       this.calendarId = existing.id;
+      this.calendarDescription = existing.description || '';
+      this.remoteSettings = parseCalendarSettings(this.calendarDescription);
       return this.calendarId;
     }
 
@@ -342,13 +442,28 @@ export class GoogleCalendarStore {
       method: 'POST',
       body: JSON.stringify({
         summary: CALENDAR_NAME,
-        description: 'Recurring household chores & reminders managed by Chore Quest.',
+        description: DEFAULT_CALENDAR_DESCRIPTION,
         timeZone: getLocalTimeZone()
       })
     });
 
     this.calendarId = created.id;
+    this.calendarDescription = created?.description || DEFAULT_CALENDAR_DESCRIPTION;
+    this.remoteSettings = null;
     return this.calendarId;
+  }
+
+  async saveSettings(settings) {
+    const calId = await this.ensureCalendar();
+    const encCal = encodeURIComponent(calId);
+    const description = formatCalendarDescription(this.calendarDescription, settings);
+    const updated = await this.apiFetch(`/calendars/${encCal}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ description })
+    });
+    this.calendarDescription = updated?.description || description;
+    this.remoteSettings = parseCalendarSettings(this.calendarDescription);
+    return this.remoteSettings;
   }
 
   async fetchAllPages(basePath) {
@@ -462,7 +577,7 @@ export class GoogleCalendarStore {
     this.noisyMasterIds = noisyMasterIds;
 
     occurrences.sort((a, b) => (a.dateKey === b.dateKey ? a.title.localeCompare(b.title) : a.dateKey.localeCompare(b.dateKey)));
-    return { calendarId: calId, series, occurrences };
+    return { calendarId: calId, series, occurrences, remoteSettings: this.remoteSettings };
   }
 
   async createChore(choreInput) {
