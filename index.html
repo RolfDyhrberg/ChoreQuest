@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#10b981">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Chore Quest">
+  <title>Chore Quest</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="22" height="22">
+            <circle cx="16" cy="16" r="12" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="3"/>
+            <path d="M16 4 A12 12 0 1 1 5.5 21.8" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+            <path d="M10.5 16.5 L14.2 20.2 L21.8 12" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Chore Quest</h1>
+          <button id="sync-pill" class="sync-pill" type="button" title="Google Calendar sync status">
+            <span class="sync-dot"></span>
+            <span id="sync-pill-text">Local mode · Connect Calendar</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-sync-now" class="icon-btn hidden" type="button" title="Sync with Google Calendar" aria-label="Sync with Google Calendar">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+            <path d="M3 3v5h5"/>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+            <path d="M16 16h5v5"/>
+          </svg>
+        </button>
+        <button id="btn-sound" class="icon-btn" type="button" title="Toggle sound effects" aria-label="Toggle sound effects"></button>
+        <button id="btn-theme" class="icon-btn" type="button" title="Toggle theme" aria-label="Toggle theme"></button>
+        <button id="btn-settings" class="icon-btn" type="button" title="Settings & Google Calendar" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Minimalist Gamification Dashboard -->
+    <section class="stats-card" aria-label="Weekly progress and streak">
+      <div class="ring-panel">
+        <div class="ring-wrap">
+          <svg class="progress-ring" viewBox="0 0 120 120" width="112" height="112">
+            <circle class="ring-track" cx="60" cy="60" r="50" />
+            <circle id="ring-fill" class="ring-fill" cx="60" cy="60" r="50" />
+          </svg>
+          <div class="ring-center">
+            <span id="ring-percent" class="ring-percent">0%</span>
+            <span class="ring-caption">this week</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="metrics-panel">
+        <div class="metric-row">
+          <div class="metric-block">
+            <span class="metric-label">Weekly Score</span>
+            <div class="score-line">
+              <strong id="weekly-score" class="metric-value">0</strong>
+              <span id="weekly-goal-label" class="metric-sub">/ 150 pts</span>
+              <span id="weekly-penalty-badge" class="pill pill-penalty hidden"></span>
+            </div>
+          </div>
+
+          <div class="streak-badge" id="streak-badge" title="Consecutive days without missing a chore (days with no tasks keep your streak going)">
+            <span class="streak-icon" aria-hidden="true">🔥</span>
+            <div class="streak-text">
+              <strong id="streak-count">0d</strong>
+              <span id="streak-best">best 0d</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="goal-bar-wrap" aria-label="Weekly score goal">
+          <div class="goal-bar">
+            <div id="goal-bar-fill" class="goal-bar-fill"></div>
+          </div>
+          <span id="today-summary" class="today-summary">0 of 0 due today</span>
+        </div>
+
+        <div id="week-strip" class="week-strip" aria-label="This week's daily status"></div>
+      </div>
+    </section>
+
+    <!-- Reconnect Banner (shown only when Google token expires) -->
+    <div id="reconnect-banner" class="banner hidden" role="alert">
+      <span>Google Calendar session expired.</span>
+      <button id="btn-reconnect" class="btn btn-sm btn-primary" type="button">Reconnect</button>
+    </div>
+
+    <!-- Navigation Tabs + Add Button -->
+    <div class="nav-row">
+      <nav class="tabs" role="tablist" aria-label="Chore views">
+        <button class="tab active" data-tab="today" role="tab" aria-selected="true" type="button">
+          Today <span id="badge-today" class="tab-badge hidden">0</span>
+        </button>
+        <button class="tab" data-tab="upcoming" role="tab" aria-selected="false" type="button">
+          Upcoming
+        </button>
+        <button class="tab" data-tab="manage" role="tab" aria-selected="false" type="button">
+          All Chores <span id="badge-manage" class="tab-badge muted">0</span>
+        </button>
+        <button class="tab" data-tab="history" role="tab" aria-selected="false" type="button">
+          History
+        </button>
+      </nav>
+
+      <button id="btn-add-chore" class="btn btn-primary btn-add-desktop" type="button">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+        New Chore
+      </button>
+    </div>
+
+    <!-- Main View Content -->
+    <main id="main-content" class="main-content" aria-live="polite"></main>
+  </div>
+
+  <!-- Mobile Floating Action Button -->
+  <button id="fab-add" class="fab" type="button" aria-label="Add new chore" title="Add new chore">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+      <path d="M12 5v14M5 12h14"/>
+    </svg>
+  </button>
+
+  <!-- Toast / Undo Snackbar -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite">
+    <span id="toast-message"></span>
+    <button id="toast-action" class="toast-action hidden" type="button"></button>
+  </div>
+
+  <!-- Add / Edit Chore Modal -->
+  <div id="chore-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="chore-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="chore-modal-title">New Chore</h2>
+        <button class="icon-btn modal-close" data-close="chore-modal" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <form id="chore-form" class="modal-body">
+        <input type="hidden" id="chore-id">
+
+        <div class="field">
+          <label for="chore-title">Chore name</label>
+          <input id="chore-title" type="text" placeholder="e.g., Clean bathroom mirrors" required maxlength="80" autocomplete="off">
+        </div>
+
+        <div class="field-grid-2">
+          <div class="field">
+            <label for="chore-category">Room / Area</label>
+            <div id="category-combobox" class="combobox">
+              <input
+                id="chore-category"
+                type="text"
+                placeholder="Choose or type an area"
+                maxlength="40"
+                autocomplete="off"
+                role="combobox"
+                aria-expanded="false"
+                aria-controls="category-dropdown"
+                aria-autocomplete="list"
+              >
+              <button
+                id="btn-category-toggle"
+                class="combobox-toggle"
+                type="button"
+                tabindex="-1"
+                aria-label="Show room areas"
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </button>
+              <div id="category-dropdown" class="combobox-menu hidden" role="listbox" aria-label="Room areas"></div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="chore-points">Points</label>
+            <div class="points-picker">
+              <button type="button" class="chip-btn" data-pts="10">10</button>
+              <button type="button" class="chip-btn active" data-pts="25">25</button>
+              <button type="button" class="chip-btn" data-pts="50">50</button>
+              <input id="chore-points" type="number" min="5" max="500" step="5" value="25" aria-label="Custom points">
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="schedule-type">Repeats</label>
+          <select id="schedule-type">
+            <option value="once">One-time (does not repeat)</option>
+            <option value="daily">Daily (every N days)</option>
+            <option value="weekly">Weekly (every N weeks on a weekday)</option>
+            <option value="monthly_nth">Monthly by weekday (e.g. 3rd Monday)</option>
+            <option value="monthly_day">Monthly by date (e.g. 15th)</option>
+          </select>
+        </div>
+
+        <!-- Dynamic schedule controls -->
+        <div id="schedule-options" class="schedule-box">
+          <div id="opt-interval-row" class="inline-field">
+            <span>Every</span>
+            <input id="schedule-interval" type="number" min="1" max="52" value="1">
+            <span id="schedule-interval-unit">week(s)</span>
+          </div>
+
+          <div id="opt-nth-row" class="inline-field hidden">
+            <span>On the</span>
+            <select id="schedule-nth">
+              <option value="1">1st</option>
+              <option value="2">2nd</option>
+              <option value="3">3rd</option>
+              <option value="4">4th</option>
+              <option value="-1">Last</option>
+            </select>
+          </div>
+
+          <div id="opt-weekday-row" class="weekday-pills">
+            <button type="button" class="day-pill" data-day="MO">Mon</button>
+            <button type="button" class="day-pill" data-day="TU">Tue</button>
+            <button type="button" class="day-pill" data-day="WE">Wed</button>
+            <button type="button" class="day-pill" data-day="TH">Thu</button>
+            <button type="button" class="day-pill" data-day="FR">Fri</button>
+            <button type="button" class="day-pill" data-day="SA">Sat</button>
+            <button type="button" class="day-pill" data-day="SU">Sun</button>
+          </div>
+
+          <div id="opt-monthday-row" class="inline-field hidden">
+            <span>On day</span>
+            <input id="schedule-monthday" type="number" min="1" max="31" value="1">
+            <span>of the month</span>
+          </div>
+
+          <div id="schedule-preview" class="schedule-preview"></div>
+        </div>
+
+        <div class="field">
+          <label id="chore-start-date-label" for="chore-start-date">Starts from</label>
+          <input id="chore-start-date" type="date" required>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-delete-chore" class="btn btn-danger hidden" type="button">Delete</button>
+          <div class="spacer"></div>
+          <button class="btn btn-ghost" data-close="chore-modal" type="button">Cancel</button>
+          <button id="btn-save-chore" class="btn btn-primary" type="submit">Save Chore</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Settings & Google Calendar Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="settings-modal-title">Settings & Calendar Sync</h2>
+        <button class="icon-btn modal-close" data-close="settings-modal" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <section class="settings-section">
+          <h3>Google Calendar Storage & Notifications</h3>
+          <p class="help-text">
+            Chore Quest creates a dedicated <strong>Chore Quest</strong> calendar in your Google account.
+            Individual chores are stored silently, and a single daily digest event sends <strong>one</strong> notification per day listing all chores to complete.
+          </p>
+
+          <div class="field">
+            <label for="setting-client-id">Google OAuth Client ID</label>
+            <input id="setting-client-id" type="text" placeholder="1234567890-xxxx.apps.googleusercontent.com" autocomplete="off">
+          </div>
+
+          <div class="settings-actions">
+            <button id="btn-google-connect" class="btn btn-primary" type="button">Connect Google Calendar</button>
+            <button id="btn-google-disconnect" class="btn btn-ghost hidden" type="button">Disconnect</button>
+            <button id="btn-migrate-local" class="btn btn-secondary hidden" type="button">Upload local chores</button>
+          </div>
+
+          <details class="setup-guide">
+            <summary>How to create a free Google OAuth Client ID (~3 min)</summary>
+            <ol>
+              <li>Open <strong>Google Cloud Console</strong> &rarr; create a project (e.g. <em>Chore Quest</em>).</li>
+              <li>Go to <strong>APIs &amp; Services &rarr; Library</strong> and enable <strong>Google Calendar API</strong>.</li>
+              <li>Go to <strong>Google Auth Platform &rarr; Audience</strong>, choose <strong>External</strong>, and add your Gmail under <strong>Test users</strong>.</li>
+              <li>Go to <strong>Clients &rarr; Create Client &rarr; Web application</strong>.</li>
+              <li>Under <strong>Authorized JavaScript origins</strong>, add: <code id="current-origin-code"></code></li>
+              <li>Copy the <strong>Client ID</strong> and paste it above.</li>
+            </ol>
+          </details>
+        </section>
+
+        <section class="settings-section">
+          <h3>Daily Notification</h3>
+          <p class="help-text">
+            Instead of separate alerts per chore, Chore Quest syncs one daily notification event to Google Calendar with all tasks due that day.
+          </p>
+          <div class="field">
+            <label for="setting-reminder-time">Daily notification time</label>
+            <div class="reminder-row">
+              <input id="setting-reminder-enabled" type="checkbox" checked>
+              <input id="setting-reminder-time" type="time" value="09:00">
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h3>Preferences</h3>
+          <div class="field-grid-2">
+            <div class="field">
+              <label for="setting-weekly-goal">Weekly score goal (pts)</label>
+              <input id="setting-weekly-goal" type="number" min="20" max="2000" step="10" value="150">
+            </div>
+            <div class="field">
+              <label for="setting-theme">Appearance</label>
+              <select id="setting-theme">
+                <option value="auto">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="checkbox-inline">
+            <input id="setting-sound" type="checkbox" checked>
+            <span>Play subtle chime when checking off a chore</span>
+          </label>
+        </section>
+
+        <section id="import-export-section" class="settings-section">
+          <h3>Import &amp; Export Chores</h3>
+          <p class="help-text">
+            Bulk backup, edit in a spreadsheet (CSV) or editor (JSON), or import a whole list of recurring chores into your active storage (Local or Google Calendar).
+          </p>
+
+          <div class="field">
+            <label>Export all chores</label>
+            <div class="settings-actions">
+              <button id="btn-export-json" class="btn btn-secondary btn-sm" type="button">Export JSON</button>
+              <button id="btn-export-csv" class="btn btn-secondary btn-sm" type="button">Export CSV</button>
+              <button id="btn-export-ics" class="btn btn-secondary btn-sm" type="button">Export .ics</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="import-mode">Import mode</label>
+            <select id="import-mode">
+              <option value="skip-duplicates">Add new &amp; skip duplicate titles</option>
+              <option value="add-all">Add all chores</option>
+              <option value="replace">Replace all existing chores</option>
+            </select>
+          </div>
+
+          <div class="settings-actions">
+            <input id="import-file-input" class="hidden" type="file" accept=".json,.csv,application/json,text/csv">
+            <button id="btn-import-file" class="btn btn-primary btn-sm" type="button">Import JSON / CSV file</button>
+            <button id="btn-download-template" class="btn btn-ghost btn-sm" type="button">Download sample JSON</button>
+          </div>
+
+          <details class="setup-guide">
+            <summary>Or paste JSON / CSV directly</summary>
+            <div class="paste-import-box">
+              <textarea id="import-paste-input" rows="5" placeholder='[{"title":"Clean bathroom mirrors","category":"Bathroom","points":25,"rrule":"RRULE:FREQ=MONTHLY;BYDAY=3MO"}]'></textarea>
+              <button id="btn-import-paste" class="btn btn-secondary btn-sm" type="button">Import pasted chores</button>
+            </div>
+          </details>
+
+          <div id="import-status" class="import-status hidden" role="status"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clear History Confirmation Modal -->
+  <div id="clear-history-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clear-history-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h2 id="clear-history-title">Clear History?</h2>
+        <button class="icon-btn" data-close="clear-history-modal" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p id="clear-history-summary" class="confirm-text"></p>
+        <div class="modal-footer">
+          <div class="spacer"></div>
+          <button class="btn btn-ghost" data-close="clear-history-modal" type="button">Cancel</button>
+          <button id="btn-confirm-clear-history" class="btn btn-danger" type="button">Clear History</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Tooltip for History Day / Bar Hover -->
+  <div id="history-tooltip" class="history-tooltip hidden" role="tooltip"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

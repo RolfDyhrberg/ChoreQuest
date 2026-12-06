@@ -1,0 +1,24 @@
+# Visual Studio
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.slnx
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor & logs
+*.log
+*.tmp
+.vscode/
+
+# Local environment / exported backups
+.env
+.env.local
+chore-quest-export*.json
+chore-quest-export*.csv
+chore-quest-export*.ics
