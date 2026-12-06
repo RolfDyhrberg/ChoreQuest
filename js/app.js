@@ -1,4 +1,4 @@
-import { GoogleCalendarStore } from './calendarApi.js';
+import { buildReminderSlots, GoogleCalendarStore } from './calendarApi.js';
 import { playCheckSound, spawnConfetti, spawnFloatingPoints } from './celebration.js';
 import {
   computeStats,
@@ -122,6 +122,9 @@ const el = {
   settingClientId: document.getElementById('setting-client-id'),
   settingReminderEnabled: document.getElementById('setting-reminder-enabled'),
   settingReminderTime: document.getElementById('setting-reminder-time'),
+  settingReminderRepeat: document.getElementById('setting-reminder-repeat'),
+  settingReminderUntil: document.getElementById('setting-reminder-until'),
+  reminderSchedulePreview: document.getElementById('reminder-schedule-preview'),
   settingWeeklyGoal: document.getElementById('setting-weekly-goal'),
   settingTheme: document.getElementById('setting-theme'),
   settingSound: document.getElementById('setting-sound'),
@@ -210,7 +213,9 @@ async function syncDailyNotifications({ notifyErrors = false } = {}) {
       occurrences: state.occurrences,
       todayKey: getTodayKey(),
       enabled: state.settings.dailyReminderEnabled !== false,
-      time: state.settings.dailyReminderTime || '09:00'
+      time: state.settings.dailyReminderTime || '09:00',
+      repeatHours: Number(state.settings.dailyReminderRepeatHours) || 0,
+      untilTime: state.settings.dailyReminderUntil || '22:00'
     });
   } catch (err) {
     if (err.message === 'TOKEN_EXPIRED') {
@@ -1635,11 +1640,44 @@ async function handleDeleteChore() {
 
 // --- Settings & Google Calendar Connection ---
 
+function updateReminderSettingsUI() {
+  const enabled = el.settingReminderEnabled.checked;
+  const time = /^\d{2}:\d{2}$/.test(el.settingReminderTime.value)
+    ? el.settingReminderTime.value
+    : '09:00';
+  const repeatHours = Number(el.settingReminderRepeat.value) || 0;
+  const untilTime = /^\d{2}:\d{2}$/.test(el.settingReminderUntil.value)
+    ? el.settingReminderUntil.value
+    : '22:00';
+
+  el.settingReminderTime.disabled = !enabled;
+  el.settingReminderRepeat.disabled = !enabled;
+  el.settingReminderUntil.disabled = !enabled || repeatHours <= 0;
+
+  if (!enabled) {
+    el.reminderSchedulePreview.textContent = 'Daily notifications are turned off.';
+    return;
+  }
+
+  const slots = buildReminderSlots(time, repeatHours, untilTime);
+  if (slots.length === 1) {
+    el.reminderSchedulePreview.textContent = `1 notification per day at ${slots[0]}.`;
+  } else {
+    el.reminderSchedulePreview.textContent = `Schedule: ${slots.join(', ')} (stops once all chores are done).`;
+  }
+}
+
 function openSettingsModal() {
   el.settingClientId.value = state.settings.googleClientId || '';
   el.settingReminderEnabled.checked = state.settings.dailyReminderEnabled !== false;
   el.settingReminderTime.value = state.settings.dailyReminderTime || '09:00';
-  el.settingReminderTime.disabled = !el.settingReminderEnabled.checked;
+  el.settingReminderRepeat.value = String(
+    state.settings.dailyReminderRepeatHours !== undefined
+      ? state.settings.dailyReminderRepeatHours
+      : 6
+  );
+  el.settingReminderUntil.value = state.settings.dailyReminderUntil || '22:00';
+  updateReminderSettingsUI();
   el.settingWeeklyGoal.value = String(state.settings.weeklyGoal || 150);
   el.settingTheme.value = state.settings.theme || 'auto';
   el.settingSound.checked = state.settings.soundEnabled !== false;
@@ -2132,18 +2170,33 @@ function bindEvents() {
     const time = /^\d{2}:\d{2}$/.test(el.settingReminderTime.value)
       ? el.settingReminderTime.value
       : '09:00';
-    el.settingReminderTime.disabled = !enabled;
-    state.settings = saveSettings({ dailyReminderEnabled: enabled, dailyReminderTime: time });
+    const repeatHours = Math.max(0, parseInt(el.settingReminderRepeat.value, 10) || 0);
+    const untilTime = /^\d{2}:\d{2}$/.test(el.settingReminderUntil.value)
+      ? el.settingReminderUntil.value
+      : '22:00';
+    updateReminderSettingsUI();
+
+    state.settings = saveSettings({
+      dailyReminderEnabled: enabled,
+      dailyReminderTime: time,
+      dailyReminderRepeatHours: repeatHours,
+      dailyReminderUntil: untilTime
+    });
+
+    const slots = buildReminderSlots(time, repeatHours, untilTime);
+    const summaryLabel = slots.length > 1 ? slots.join(', ') : slots[0];
     if (state.mode === 'google') {
       await syncDailyNotifications({ notifyErrors: true });
-      showToast(enabled ? `Daily notification set to ${time}` : 'Daily notifications disabled');
+      showToast(enabled ? `Notifications set to ${summaryLabel}` : 'Daily notifications disabled');
     } else {
-      showToast(enabled ? `Daily notification saved (${time})` : 'Daily notifications disabled');
+      showToast(enabled ? `Notification schedule saved (${summaryLabel})` : 'Daily notifications disabled');
     }
   };
 
   el.settingReminderEnabled.addEventListener('change', handleDailyReminderChange);
   el.settingReminderTime.addEventListener('change', handleDailyReminderChange);
+  el.settingReminderRepeat.addEventListener('change', handleDailyReminderChange);
+  el.settingReminderUntil.addEventListener('change', handleDailyReminderChange);
 
   el.settingWeeklyGoal.addEventListener('change', () => {
     const val = Math.max(20, parseInt(el.settingWeeklyGoal.value, 10) || 150);

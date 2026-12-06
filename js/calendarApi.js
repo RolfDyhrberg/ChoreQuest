@@ -124,6 +124,47 @@ function hasPopupReminder(ev) {
   return (ev.reminders.overrides || []).some((r) => r.method === 'popup' && Number(r.minutes) === 0);
 }
 
+function parseTimeToMinutes(timeStr, fallbackMins = 9 * 60) {
+  if (!/^\d{2}:\d{2}$/.test(String(timeStr || ''))) return fallbackMins;
+  const [hh, mm] = timeStr.split(':').map((n) => parseInt(n, 10));
+  if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return fallbackMins;
+  }
+  return hh * 60 + mm;
+}
+
+function formatMinutesToTime(totalMins) {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.floor(totalMins)));
+  const hh = String(Math.floor(clamped / 60)).padStart(2, '0');
+  const mm = String(clamped % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function getCurrentLocalTimeStr() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * Computes the list of daily notification times ("HH:MM") starting at startTime
+ * and repeating every repeatHours until untilTime (inclusive, capped within the same day).
+ */
+export function buildReminderSlots(startTime = '09:00', repeatHours = 0, untilTime = '22:00') {
+  const startMin = parseTimeToMinutes(startTime, 9 * 60);
+  const slots = [formatMinutesToTime(startMin)];
+  const repeat = Number(repeatHours) || 0;
+  if (repeat <= 0) return slots;
+
+  const stepMins = Math.max(60, Math.round(repeat * 60));
+  const untilMin = parseTimeToMinutes(untilTime, 22 * 60);
+  if (untilMin < startMin) return slots;
+
+  for (let m = startMin + stepMins; m <= untilMin && m < 24 * 60; m += stepMins) {
+    slots.push(formatMinutesToTime(m));
+  }
+  return slots;
+}
+
 /**
  * Builds the desired single-per-day notification digest map for [todayKey, todayKey + horizonDays].
  * Returns Map<dateKey, { dateKey, summary, description, count }>.
@@ -722,7 +763,15 @@ export class GoogleCalendarStore {
     return this._digestSyncPromise;
   }
 
-  async _runDailyDigestSync({ occurrences, todayKey = getTodayKey(), enabled = true, time = '09:00' }) {
+  async _runDailyDigestSync({
+    occurrences,
+    todayKey = getTodayKey(),
+    enabled = true,
+    time = '09:00',
+    repeatHours = 0,
+    untilTime = '22:00',
+    nowTime = getCurrentLocalTimeStr()
+  }) {
     const calId = await this.ensureCalendar();
     const encCal = encodeURIComponent(calId);
 
@@ -742,10 +791,13 @@ export class GoogleCalendarStore {
       }
     }
 
-    // 2. Compute desired daily digests
+    // 2. Compute desired daily digests & reminder slots
     const desired = enabled ? buildDailyDigestPlan(occurrences, todayKey, DIGEST_HORIZON_DAYS) : new Map();
+    const slots = buildReminderSlots(time || '09:00', repeatHours, untilTime || '22:00');
+    const slotSet = new Set(slots);
 
-    // 3. Delete stale, past, disabled, or duplicate digest events
+    // 3. Delete stale, past, disabled, out-of-schedule, or duplicate digest events
+    const existingByDaySlot = new Map(); // dk -> Map<slotTime, ev>
     for (const [dk, evList] of [...this.digestEvents.entries()]) {
       const wantThisDay = desired.has(dk);
       if (!wantThisDay || dk < todayKey) {
@@ -757,67 +809,101 @@ export class GoogleCalendarStore {
           });
         }
         this.digestEvents.delete(dk);
-      } else if (evList.length > 1) {
-        // Deduplicate if multiple digests ever existed for the same day
-        const [keep, ...extras] = evList;
-        for (const ev of extras) {
+        continue;
+      }
+
+      const daySlotMap = new Map();
+      const kept = [];
+      for (const ev of evList) {
+        const slotKey = ev.extendedProperties?.private?.digestSlot || extractTime(ev.start);
+        if (!slotSet.has(slotKey) || daySlotMap.has(slotKey)) {
           await this.apiFetch(`/calendars/${encCal}/events/${encodeURIComponent(ev.id)}`, {
             method: 'DELETE'
           }).catch((err) => {
             if (err.message === 'TOKEN_EXPIRED') throw err;
           });
+        } else {
+          daySlotMap.set(slotKey, ev);
+          kept.push(ev);
         }
-        this.digestEvents.set(dk, [keep]);
       }
+      existingByDaySlot.set(dk, daySlotMap);
+      this.digestEvents.set(dk, kept);
     }
 
-    // 4. Create or update digest events that changed
+    // 4. Create or update digest events per slot
     for (const [dk, item] of desired.entries()) {
-      const existing = this.digestEvents.get(dk)?.[0] || null;
-      const { start, end } = buildDateTimeRange(dk, time || '09:00', 15);
-      const payload = {
-        summary: item.summary,
-        description: item.description,
-        start,
-        end,
-        colorId: '9',
-        transparency: 'transparent',
-        reminders: {
-          useDefault: false,
-          overrides: [{ method: 'popup', minutes: 0 }]
-        },
-        extendedProperties: {
-          private: {
-            choreQuest: '1',
-            choreQuestDigest: '1',
-            digestDate: dk
-          }
+      const daySlotMap = existingByDaySlot.get(dk) || new Map();
+      const nextEvList = [];
+
+      for (let i = 0; i < slots.length; i++) {
+        const slotTime = slots[i];
+        const existing = daySlotMap.get(slotTime) || null;
+        const isPastToday = dk === todayKey && slotTime < nowTime;
+
+        if (isPastToday) {
+          // Avoid creating past events or patching already-fired slots (prevents stale re-popups)
+          if (existing) nextEvList.push(existing);
+          continue;
         }
-      };
 
-      if (existing) {
-        const unchanged =
-          existing.summary === item.summary &&
-          (existing.description || '') === item.description &&
-          extractTime(existing.start) === (time || '09:00') &&
-          hasPopupReminder(existing);
-
-        if (unchanged) continue;
-
-        const patched = await this.apiFetch(
-          `/calendars/${encCal}/events/${encodeURIComponent(existing.id)}`,
-          {
-            method: 'PATCH',
-            body: JSON.stringify(payload)
+        const slotSummary = i === 0 ? item.summary : `Reminder — ${item.summary}`;
+        const { start, end } = buildDateTimeRange(dk, slotTime, 15);
+        const payload = {
+          summary: slotSummary,
+          description: item.description,
+          start,
+          end,
+          colorId: '9',
+          transparency: 'transparent',
+          reminders: {
+            useDefault: false,
+            overrides: [{ method: 'popup', minutes: 0 }]
+          },
+          extendedProperties: {
+            private: {
+              choreQuest: '1',
+              choreQuestDigest: '1',
+              digestDate: dk,
+              digestSlot: slotTime
+            }
           }
-        );
-        this.digestEvents.set(dk, [patched || { ...existing, ...payload }]);
+        };
+
+        if (existing) {
+          const unchanged =
+            existing.summary === slotSummary &&
+            (existing.description || '') === item.description &&
+            extractTime(existing.start) === slotTime &&
+            existing.extendedProperties?.private?.digestSlot === slotTime &&
+            hasPopupReminder(existing);
+
+          if (unchanged) {
+            nextEvList.push(existing);
+            continue;
+          }
+
+          const patched = await this.apiFetch(
+            `/calendars/${encCal}/events/${encodeURIComponent(existing.id)}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify(payload)
+            }
+          );
+          nextEvList.push(patched || { ...existing, ...payload });
+        } else {
+          const created = await this.apiFetch(`/calendars/${encCal}/events`, {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          nextEvList.push(created || payload);
+        }
+      }
+
+      if (nextEvList.length > 0) {
+        this.digestEvents.set(dk, nextEvList);
       } else {
-        const created = await this.apiFetch(`/calendars/${encCal}/events`, {
-          method: 'POST',
-          body: JSON.stringify(payload)
-        });
-        this.digestEvents.set(dk, [created || payload]);
+        this.digestEvents.delete(dk);
       }
     }
   }

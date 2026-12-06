@@ -19,6 +19,8 @@ const DEFAULT_SETTINGS = {
   theme: 'auto', // 'auto' | 'light' | 'dark'
   dailyReminderEnabled: true,
   dailyReminderTime: '09:00',
+  dailyReminderRepeatHours: 6, // 0 = off, or hours between follow-up reminders
+  dailyReminderUntil: '22:00',
   customAreas: []
 };
 

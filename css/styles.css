@@ -1276,6 +1276,17 @@ button, input, select {
   accent-color: var(--accent);
 }
 
+.reminder-preview {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 11px;
+  line-height: 1.4;
+}
+
 .settings-section {
   display: flex;
   flex-direction: column;

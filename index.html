@@ -322,15 +322,35 @@
         <section class="settings-section">
           <h3>Daily Notification</h3>
           <p class="help-text">
-            Instead of separate alerts per chore, Chore Quest syncs one daily notification event to Google Calendar with all tasks due that day.
+            Chore Quest syncs digest notifications to Google Calendar listing all unfinished tasks due that day, and automatically cancels follow-up reminders once everything is done.
           </p>
           <div class="field">
-            <label for="setting-reminder-time">Daily notification time</label>
+            <label for="setting-reminder-time">First notification time</label>
             <div class="reminder-row">
               <input id="setting-reminder-enabled" type="checkbox" checked>
               <input id="setting-reminder-time" type="time" value="09:00">
             </div>
           </div>
+          <div class="field-grid-2">
+            <div class="field">
+              <label for="setting-reminder-repeat">Repeat follow-up</label>
+              <select id="setting-reminder-repeat">
+                <option value="0">Don't repeat</option>
+                <option value="1">Every 1 hour</option>
+                <option value="2">Every 2 hours</option>
+                <option value="3">Every 3 hours</option>
+                <option value="4">Every 4 hours</option>
+                <option value="6" selected>Every 6 hours</option>
+                <option value="8">Every 8 hours</option>
+                <option value="12">Every 12 hours</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="setting-reminder-until">Don't remind after</label>
+              <input id="setting-reminder-until" type="time" value="22:00">
+            </div>
+          </div>
+          <p id="reminder-schedule-preview" class="reminder-preview"></p>
         </section>
 
         <section class="settings-section">
