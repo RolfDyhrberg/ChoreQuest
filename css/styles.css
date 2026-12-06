@@ -219,6 +219,8 @@ button, input, select {
 }
 
 .progress-ring {
+  width: 100%;
+  height: 100%;
   transform: rotate(-90deg);
 }
 
@@ -2048,16 +2050,172 @@ button, input, select {
 
 /* Responsive */
 @media (max-width: 600px) {
+  .app-shell {
+    padding: 10px 12px 84px;
+  }
+
+  .topbar {
+    margin-bottom: 10px;
+    gap: 8px;
+  }
+
+  .brand {
+    gap: 9px;
+  }
+
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .brand-mark svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .brand-title {
+    font-size: 1.02rem;
+  }
+
+  .sync-pill {
+    font-size: 0.72rem;
+    margin-top: 1px;
+  }
+
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
   .stats-card {
-    grid-template-columns: 1fr;
-    justify-items: center;
-    text-align: left;
-    gap: 16px;
-    padding: 16px;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 8px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+
+  .ring-wrap {
+    width: 60px;
+    height: 60px;
+  }
+
+  .ring-track,
+  .ring-fill {
+    stroke-width: 12;
+  }
+
+  .ring-percent {
+    font-size: 0.96rem;
+  }
+
+  .ring-caption {
+    display: none;
   }
 
   .metrics-panel {
-    width: 100%;
+    display: contents;
+  }
+
+  .metric-row {
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .metric-block {
+    min-width: 0;
+  }
+
+  .metric-label {
+    font-size: 0.66rem;
+  }
+
+  .score-line {
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 1px;
+  }
+
+  .metric-value {
+    font-size: 1.25rem;
+  }
+
+  .metric-sub {
+    font-size: 0.76rem;
+  }
+
+  .streak-badge {
+    padding: 5px 8px;
+    gap: 5px;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+
+  .streak-icon {
+    font-size: 1rem;
+  }
+
+  .streak-text strong {
+    font-size: 0.86rem;
+  }
+
+  .streak-text span {
+    font-size: 0.64rem;
+  }
+
+  .goal-bar-wrap {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .goal-bar {
+    flex: 1;
+    height: 6px;
+  }
+
+  .today-summary {
+    font-size: 0.73rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .week-strip {
+    grid-column: 1 / -1;
+    gap: 4px;
+  }
+
+  .day-cell {
+    padding: 3px 1px;
+    gap: 3px;
+    font-size: 0.66rem;
+  }
+
+  .day-dot {
+    width: 15px;
+    height: 15px;
+    font-size: 0.6rem;
+  }
+
+  .day-cell.status-empty .day-dot {
+    margin: 4px 0;
+  }
+
+  .nav-row {
+    margin-bottom: 10px;
+  }
+
+  .area-filter-bar {
+    margin-bottom: 10px;
+    gap: 5px;
+  }
+
+  .area-pill {
+    padding: 4px 9px;
+    font-size: 0.74rem;
   }
 
   .btn-add-desktop {
@@ -2076,7 +2234,7 @@ button, input, select {
   .tab {
     flex: 1;
     justify-content: center;
-    padding: 8px 4px;
+    padding: 7px 4px;
     font-size: 0.8rem;
     white-space: nowrap;
   }

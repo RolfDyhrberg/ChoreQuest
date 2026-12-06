@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chore-quest-v13';
+const CACHE_NAME = 'chore-quest-v14';
 const APP_SHELL = [
   './',
   './index.html',
