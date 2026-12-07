@@ -81,7 +81,7 @@ button, input, select {
 .app-shell {
   max-width: 720px;
   margin: 0 auto;
-  padding: 18px 16px 96px;
+  padding: calc(18px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) calc(96px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
 }
 
 /* Top Bar */
@@ -1275,18 +1275,13 @@ button, input, select {
 .reminder-row input[type="checkbox"] {
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
   accent-color: var(--accent);
 }
 
-.reminder-preview {
-  margin: 0;
-  font-size: 0.78rem;
-  color: var(--text-muted);
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 8px 11px;
-  line-height: 1.4;
+.reminder-row input[type="time"] {
+  flex: 1;
+  min-width: 0;
 }
 
 .settings-section {
@@ -2051,7 +2046,7 @@ button, input, select {
 /* Responsive */
 @media (max-width: 600px) {
   .app-shell {
-    padding: 10px 12px 84px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) calc(84px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
   }
 
   .topbar {

@@ -3,14 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#10b981">
+  <meta name="theme-color" content="#f6f8fa">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Chore Quest">
   <title>Chore Quest</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -260,9 +261,19 @@
           <div id="schedule-preview" class="schedule-preview"></div>
         </div>
 
-        <div class="field">
-          <label id="chore-start-date-label" for="chore-start-date">Starts from</label>
-          <input id="chore-start-date" type="date" required>
+        <div class="field-grid-2">
+          <div class="field">
+            <label id="chore-start-date-label" for="chore-start-date">Starts from</label>
+            <input id="chore-start-date" type="date" required>
+          </div>
+
+          <div class="field">
+            <label for="chore-reminder-time">Notification</label>
+            <div class="reminder-row">
+              <input id="chore-reminder-enabled" type="checkbox" checked aria-label="Enable notification for this chore">
+              <input id="chore-reminder-time" type="time" value="09:00">
+            </div>
+          </div>
         </div>
 
         <div class="modal-footer">
@@ -292,7 +303,7 @@
           <h3>Google Calendar Storage & Notifications</h3>
           <p class="help-text">
             Chore Quest creates a dedicated <strong>Chore Quest</strong> calendar in your Google account.
-            Individual chores are stored silently, and a single daily digest event sends <strong>one</strong> notification per day listing all chores to complete.
+            Each chore is saved directly as a calendar event with a single notification at the time set on the chore &mdash; checking off or skipping a task silences that day's alert.
           </p>
 
           <div class="field">
@@ -320,43 +331,9 @@
         </section>
 
         <section class="settings-section">
-          <h3>Daily Notification</h3>
-          <p class="help-text">
-            Chore Quest syncs digest notifications to Google Calendar listing all unfinished tasks due that day, and automatically cancels follow-up reminders once everything is done.
-          </p>
-          <div class="field">
-            <label for="setting-reminder-time">First notification time</label>
-            <div class="reminder-row">
-              <input id="setting-reminder-enabled" type="checkbox" checked>
-              <input id="setting-reminder-time" type="time" value="09:00">
-            </div>
-          </div>
-          <div class="field-grid-2">
-            <div class="field">
-              <label for="setting-reminder-repeat">Repeat follow-up</label>
-              <select id="setting-reminder-repeat">
-                <option value="0">Don't repeat</option>
-                <option value="1">Every 1 hour</option>
-                <option value="2">Every 2 hours</option>
-                <option value="3">Every 3 hours</option>
-                <option value="4">Every 4 hours</option>
-                <option value="6" selected>Every 6 hours</option>
-                <option value="8">Every 8 hours</option>
-                <option value="12">Every 12 hours</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="setting-reminder-until">Don't remind after</label>
-              <input id="setting-reminder-until" type="time" value="22:00">
-            </div>
-          </div>
-          <p id="reminder-schedule-preview" class="reminder-preview"></p>
-        </section>
-
-        <section class="settings-section">
           <h3>Preferences</h3>
           <p class="help-text">
-            Your notification schedule, weekly score goal, and custom room areas automatically sync across devices via Google Calendar. Appearance and sound stay per-device.
+            Your default notification time, weekly score goal, and custom room areas automatically sync across devices via Google Calendar. Appearance and sound stay per-device.
           </p>
           <div class="field-grid-2">
             <div class="field">
@@ -364,13 +341,18 @@
               <input id="setting-weekly-goal" type="number" min="20" max="2000" step="10" value="150">
             </div>
             <div class="field">
-              <label for="setting-theme">Appearance</label>
-              <select id="setting-theme">
-                <option value="auto">System</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </select>
+              <label for="setting-default-reminder-time">Default notification time</label>
+              <input id="setting-default-reminder-time" type="time" value="09:00">
             </div>
+          </div>
+
+          <div class="field">
+            <label for="setting-theme">Appearance</label>
+            <select id="setting-theme">
+              <option value="auto">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
           </div>
 
           <label class="checkbox-inline">

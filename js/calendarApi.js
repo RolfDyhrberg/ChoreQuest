@@ -1,4 +1,3 @@
-import { getActiveOverdueOccurrences } from './gamification.js';
 import {
   addDays,
   alignStartDate,
@@ -19,7 +18,6 @@ const SETTINGS_MARKER_END = ']';
 const TOKEN_STORAGE_KEY = 'choreQuest.googleToken.v1';
 const COMPLETED_PREFIX = '✓ ';
 const SKIPPED_PREFIX = '⊘ ';
-const DIGEST_HORIZON_DAYS = 14;
 
 let gisScriptPromise = null;
 
@@ -94,27 +92,37 @@ function extractTime(eventStart) {
   return '09:00';
 }
 
-function buildAllDayRange(dateKey) {
-  return {
-    start: { date: dateKey },
-    end: { date: addDays(dateKey, 1) }
-  };
+function formatRfc3339Local(dateKey, hh, mm) {
+  const [y, m, d] = dateKey.split('-').map((n) => parseInt(n, 10));
+  const localDate = new Date(y, m - 1, d, hh, mm, 0);
+  const offsetMins = -localDate.getTimezoneOffset();
+  const sign = offsetMins >= 0 ? '+' : '-';
+  const absMins = Math.abs(offsetMins);
+  const offH = String(Math.floor(absMins / 60)).padStart(2, '0');
+  const offM = String(absMins % 60).padStart(2, '0');
+  const padH = String(hh).padStart(2, '0');
+  const padM = String(mm).padStart(2, '0');
+  return `${dateKey}T${padH}:${padM}:00${sign}${offH}:${offM}`;
 }
 
 function buildDateTimeRange(dateKey, timeStr = '09:00', durationMins = 30) {
   const [hh, mm] = (timeStr || '09:00').split(':').map((n) => parseInt(n, 10) || 0);
-  const startH = String(hh).padStart(2, '0');
-  const startM = String(mm).padStart(2, '0');
-
   const endTotalMins = hh * 60 + mm + durationMins;
-  const endH = String(Math.floor(endTotalMins / 60) % 24).padStart(2, '0');
-  const endM = String(endTotalMins % 60).padStart(2, '0');
+  const endH = Math.floor(endTotalMins / 60) % 24;
+  const endM = endTotalMins % 60;
   const endDateKey = endTotalMins >= 24 * 60 ? addDays(dateKey, 1) : dateKey;
   const timeZone = getLocalTimeZone();
 
   return {
-    start: { dateTime: `${dateKey}T${startH}:${startM}:00`, timeZone },
-    end: { dateTime: `${endDateKey}T${endH}:${endM}:00`, timeZone }
+    start: { dateTime: formatRfc3339Local(dateKey, hh, mm), timeZone },
+    end: { dateTime: formatRfc3339Local(endDateKey, endH, endM), timeZone }
+  };
+}
+
+function buildChoreReminders(enabled) {
+  return {
+    useDefault: false,
+    overrides: enabled ? [{ method: 'popup', minutes: 0 }] : []
   };
 }
 
@@ -124,98 +132,7 @@ function isDigestEvent(ev) {
 
 function hasPopupReminder(ev) {
   if (!ev?.reminders || ev.reminders.useDefault) return false;
-  return (ev.reminders.overrides || []).some((r) => r.method === 'popup' && Number(r.minutes) === 0);
-}
-
-function parseTimeToMinutes(timeStr, fallbackMins = 9 * 60) {
-  if (!/^\d{2}:\d{2}$/.test(String(timeStr || ''))) return fallbackMins;
-  const [hh, mm] = timeStr.split(':').map((n) => parseInt(n, 10));
-  if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
-    return fallbackMins;
-  }
-  return hh * 60 + mm;
-}
-
-function formatMinutesToTime(totalMins) {
-  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.floor(totalMins)));
-  const hh = String(Math.floor(clamped / 60)).padStart(2, '0');
-  const mm = String(clamped % 60).padStart(2, '0');
-  return `${hh}:${mm}`;
-}
-
-function getCurrentLocalTimeStr() {
-  const now = new Date();
-  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-}
-
-/**
- * Computes the list of daily notification times ("HH:MM") starting at startTime
- * and repeating every repeatHours until untilTime (inclusive, capped within the same day).
- */
-export function buildReminderSlots(startTime = '09:00', repeatHours = 0, untilTime = '22:00') {
-  const startMin = parseTimeToMinutes(startTime, 9 * 60);
-  const slots = [formatMinutesToTime(startMin)];
-  const repeat = Number(repeatHours) || 0;
-  if (repeat <= 0) return slots;
-
-  const stepMins = Math.max(60, Math.round(repeat * 60));
-  const untilMin = parseTimeToMinutes(untilTime, 22 * 60);
-  if (untilMin < startMin) return slots;
-
-  for (let m = startMin + stepMins; m <= untilMin && m < 24 * 60; m += stepMins) {
-    slots.push(formatMinutesToTime(m));
-  }
-  return slots;
-}
-
-/**
- * Builds the desired single-per-day notification digest map for [todayKey, todayKey + horizonDays].
- * Returns Map<dateKey, { dateKey, summary, description, count }>.
- */
-export function buildDailyDigestPlan(occurrences, todayKey = getTodayKey(), horizonDays = DIGEST_HORIZON_DAYS) {
-  const endKey = addDays(todayKey, horizonDays);
-  const byDate = new Map();
-
-  for (const occ of occurrences) {
-    if (occ.completed || occ.skipped) continue;
-    if (occ.dateKey < todayKey || occ.dateKey > endKey) continue;
-    if (!byDate.has(occ.dateKey)) byDate.set(occ.dateKey, []);
-    byDate.get(occ.dateKey).push({ ...occ, _isOverdue: false });
-  }
-
-  // Include active overdue chores in today's single notification so missed tasks aren't forgotten
-  const activeOverdue = getActiveOverdueOccurrences(occurrences, todayKey);
-  if (activeOverdue.length > 0) {
-    const todayItems = byDate.get(todayKey) || [];
-    for (const occ of activeOverdue) {
-      todayItems.push({ ...occ, _isOverdue: true });
-    }
-    byDate.set(todayKey, todayItems);
-  }
-
-  const plan = new Map();
-  for (const [dateKey, items] of byDate.entries()) {
-    const sorted = [...items].sort((a, b) => {
-      if (a._isOverdue !== b._isOverdue) return a._isOverdue ? -1 : 1;
-      return a.title.localeCompare(b.title);
-    });
-
-    const summaryLabels = sorted.map((item) => (item._isOverdue ? `${item.title} (overdue)` : item.title));
-    const summary =
-      sorted.length === 1
-        ? `Chore: ${summaryLabels[0]}`
-        : `Chores (${sorted.length}): ${summaryLabels.join(', ')}`;
-
-    const lines = sorted.map(
-      (item) =>
-        `• ${item.title} (${Number(item.points) || 25} pts)${item._isOverdue ? ' [overdue]' : ''}`
-    );
-    const description = `Tasks to complete:\n${lines.join('\n')}\n\nManaged by Chore Quest`;
-
-    plan.set(dateKey, { dateKey, summary, description, count: sorted.length });
-  }
-
-  return plan;
+  return (ev.reminders.overrides || []).some((r) => r.method === 'popup');
 }
 
 function sanitizeCustomAreas(areas) {
@@ -241,17 +158,14 @@ function sanitizeSyncedSettings(raw) {
   if (Number.isFinite(Number(raw.weeklyGoal)) && Number(raw.weeklyGoal) >= 20) {
     out.weeklyGoal = Math.round(Number(raw.weeklyGoal));
   }
-  if (typeof raw.dailyReminderEnabled === 'boolean') {
-    out.dailyReminderEnabled = raw.dailyReminderEnabled;
-  }
-  if (typeof raw.dailyReminderTime === 'string' && /^\d{2}:\d{2}$/.test(raw.dailyReminderTime)) {
-    out.dailyReminderTime = raw.dailyReminderTime;
-  }
-  if (Number.isFinite(Number(raw.dailyReminderRepeatHours)) && Number(raw.dailyReminderRepeatHours) >= 0) {
-    out.dailyReminderRepeatHours = Math.round(Number(raw.dailyReminderRepeatHours));
-  }
-  if (typeof raw.dailyReminderUntil === 'string' && /^\d{2}:\d{2}$/.test(raw.dailyReminderUntil)) {
-    out.dailyReminderUntil = raw.dailyReminderUntil;
+  const timeCandidate =
+    typeof raw.defaultReminderTime === 'string' && /^\d{2}:\d{2}$/.test(raw.defaultReminderTime)
+      ? raw.defaultReminderTime
+      : typeof raw.dailyReminderTime === 'string' && /^\d{2}:\d{2}$/.test(raw.dailyReminderTime)
+        ? raw.dailyReminderTime
+        : null;
+  if (timeCandidate) {
+    out.defaultReminderTime = timeCandidate;
   }
   if (Array.isArray(raw.customAreas)) {
     out.customAreas = sanitizeCustomAreas(raw.customAreas);
@@ -290,16 +204,11 @@ export function formatCalendarDescription(existingDescription, settings) {
   base = base.trim() || DEFAULT_CALENDAR_DESCRIPTION;
 
   const payload = {
-    v: 1,
+    v: 2,
     weeklyGoal: Math.max(20, Math.round(Number(settings.weeklyGoal) || 200)),
-    dailyReminderEnabled: settings.dailyReminderEnabled !== false,
-    dailyReminderTime: /^\d{2}:\d{2}$/.test(settings.dailyReminderTime || '')
-      ? settings.dailyReminderTime
+    defaultReminderTime: /^\d{2}:\d{2}$/.test(settings.defaultReminderTime || '')
+      ? settings.defaultReminderTime
       : '09:00',
-    dailyReminderRepeatHours: Math.max(0, Math.round(Number(settings.dailyReminderRepeatHours) || 0)),
-    dailyReminderUntil: /^\d{2}:\d{2}$/.test(settings.dailyReminderUntil || '')
-      ? settings.dailyReminderUntil
-      : '22:00',
     customAreas: sanitizeCustomAreas(settings.customAreas),
     updatedAt: Math.round(Number(settings.updatedAt) || Date.now())
   };
@@ -312,12 +221,10 @@ export class GoogleCalendarStore {
     this.clientId = '';
     this.calendarId = '';
     this.token = readStoredToken();
-    this.digestEvents = new Map(); // digestDate -> raw event[]
-    this.noisyMasterIds = []; // legacy chore events still carrying per-task reminders
+    this.legacyDigestIds = []; // leftover digest events from earlier version (cleaned up once)
+    this.legacyAllDaySeries = []; // legacy all-day chores to upgrade once to timed notifications
     this.calendarDescription = '';
     this.remoteSettings = null;
-    this._digestSyncPromise = null;
-    this._pendingDigestArgs = null;
   }
 
   configure({ clientId, calendarId }) {
@@ -333,37 +240,46 @@ export class GoogleCalendarStore {
     return Boolean(this.clientId);
   }
 
-  async connect({ interactive = true } = {}) {
+  preloadAuth() {
+    loadGisScript().catch(() => {});
+  }
+
+  connect({ interactive = true } = {}) {
     if (!this.clientId) {
-      throw new Error('Add your Google OAuth Client ID in Settings first.');
+      return Promise.reject(new Error('Add your Google OAuth Client ID in Settings first.'));
     }
 
-    await loadGisScript();
-
-    return new Promise((resolve, reject) => {
-      const tokenClient = window.google.accounts.oauth2.initTokenClient({
-        client_id: this.clientId,
-        scope: CALENDAR_SCOPE,
-        callback: (response) => {
-          if (response.error) {
-            reject(new Error(response.error_description || response.error));
-            return;
+    const startOAuth = () =>
+      new Promise((resolve, reject) => {
+        const tokenClient = window.google.accounts.oauth2.initTokenClient({
+          client_id: this.clientId,
+          scope: CALENDAR_SCOPE,
+          callback: (response) => {
+            if (response.error) {
+              reject(new Error(response.error_description || response.error));
+              return;
+            }
+            const expiresInSec = Number(response.expires_in) || 3600;
+            this.token = {
+              accessToken: response.access_token,
+              expiresAt: Date.now() + expiresInSec * 1000
+            };
+            writeStoredToken(this.token);
+            resolve(this.token);
+          },
+          error_callback: (err) => {
+            reject(new Error(err?.message || 'Google sign-in popup was closed or blocked.'));
           }
-          const expiresInSec = Number(response.expires_in) || 3600;
-          this.token = {
-            accessToken: response.access_token,
-            expiresAt: Date.now() + expiresInSec * 1000
-          };
-          writeStoredToken(this.token);
-          resolve(this.token);
-        },
-        error_callback: (err) => {
-          reject(new Error(err?.message || 'Google sign-in popup was closed or blocked.'));
-        }
+        });
+
+        tokenClient.requestAccessToken({ prompt: interactive ? 'consent' : '' });
       });
 
-      tokenClient.requestAccessToken({ prompt: interactive ? 'consent' : '' });
-    });
+    // Run synchronously inside the user tap gesture when GIS is already loaded (prevents iOS Safari popup blocking)
+    if (window.google?.accounts?.oauth2) {
+      return startOAuth();
+    }
+    return loadGisScript().then(startOAuth);
   }
 
   disconnect() {
@@ -492,7 +408,9 @@ export class GoogleCalendarStore {
     const timeMax = `${addDays(todayKey, 45)}T23:59:59Z`;
 
     const [masterItems, instanceItems] = await Promise.all([
-      this.fetchAllPages(`/calendars/${encCal}/events?singleEvents=false&maxResults=2500`),
+      this.fetchAllPages(
+        `/calendars/${encCal}/events?singleEvents=false&timeMin=${encodeURIComponent(timeMin)}&maxResults=2500`
+      ),
       this.fetchAllPages(
         `/calendars/${encCal}/events?singleEvents=true&orderBy=startTime&timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}&maxResults=2500`
       )
@@ -500,21 +418,15 @@ export class GoogleCalendarStore {
 
     const seriesMap = new Map();
     const series = [];
-    const digestEvents = new Map();
-    const noisyMasterIds = [];
+    const legacyDigestIds = [];
+    const legacyAllDaySeries = [];
 
     for (const ev of masterItems) {
       if (ev.status === 'cancelled' || ev.recurringEventId) continue;
 
       if (isDigestEvent(ev)) {
-        const dk = ev.extendedProperties?.private?.digestDate || extractDateKey(ev.start);
-        if (!digestEvents.has(dk)) digestEvents.set(dk, []);
-        digestEvents.get(dk).push(ev);
+        legacyDigestIds.push(ev.id);
         continue;
-      }
-
-      if (ev.reminders?.useDefault !== false || (ev.reminders?.overrides?.length || 0) > 0) {
-        noisyMasterIds.push(ev.id);
       }
 
       const startDate = extractDateKey(ev.start);
@@ -529,6 +441,12 @@ export class GoogleCalendarStore {
         isOnce &&
         !skipped &&
         (priv.completed === 'true' || summaryTrim.startsWith(COMPLETED_PREFIX));
+      const reminderEnabled =
+        priv.reminderEnabled !== undefined
+          ? priv.reminderEnabled !== 'false'
+          : isAllDay
+            ? true
+            : hasPopupReminder(ev);
 
       const item = {
         id: ev.id,
@@ -539,10 +457,15 @@ export class GoogleCalendarStore {
         startDate,
         isAllDay,
         reminderTime: extractTime(ev.start),
+        reminderEnabled,
         ...(isOnce ? { completed, skipped } : {})
       };
       series.push(item);
       seriesMap.set(item.id, item);
+
+      if (isAllDay && !(isOnce && (completed || skipped))) {
+        legacyAllDaySeries.push(item);
+      }
     }
 
     const occurrences = [];
@@ -566,6 +489,8 @@ export class GoogleCalendarStore {
         title,
         points: Number(priv.points) || parent?.points || 25,
         category: priv.category || parent?.category || 'General',
+        reminderTime: parent?.reminderTime || extractTime(inst.start),
+        reminderEnabled: parent ? parent.reminderEnabled : hasPopupReminder(inst),
         completed,
         completedAt: priv.completedAt || (completed ? `${dateKey}T12:00:00.000Z` : null),
         skipped,
@@ -573,8 +498,8 @@ export class GoogleCalendarStore {
       });
     }
 
-    this.digestEvents = digestEvents;
-    this.noisyMasterIds = noisyMasterIds;
+    this.legacyDigestIds = legacyDigestIds;
+    this.legacyAllDaySeries = legacyAllDaySeries;
 
     occurrences.sort((a, b) => (a.dateKey === b.dateKey ? a.title.localeCompare(b.title) : a.dateKey.localeCompare(b.dateKey)));
     return { calendarId: calId, series, occurrences, remoteSettings: this.remoteSettings };
@@ -584,10 +509,13 @@ export class GoogleCalendarStore {
     const calId = await this.ensureCalendar();
     const encCal = encodeURIComponent(calId);
     const alignedStart = alignStartDate(choreInput.startDate || getTodayKey(), choreInput.schedule);
-    const { start, end } = buildAllDayRange(alignedStart);
+    const reminderTime = /^\d{2}:\d{2}$/.test(choreInput.reminderTime || '')
+      ? choreInput.reminderTime
+      : '09:00';
+    const reminderEnabled = choreInput.reminderEnabled !== false;
+    const { start, end } = buildDateTimeRange(alignedStart, reminderTime, 30);
     const rrule = buildRrule(choreInput.schedule);
 
-    // Individual chore events carry NO reminders — the single daily digest event handles notifications.
     const payload = {
       summary: choreInput.title.trim(),
       description: `${choreInput.points} pts · ${describeSchedule(choreInput.schedule)}\nManaged by Chore Quest`,
@@ -595,15 +523,13 @@ export class GoogleCalendarStore {
       end,
       transparency: 'transparent',
       ...(rrule ? { recurrence: [rrule] } : {}),
-      reminders: {
-        useDefault: false,
-        overrides: []
-      },
+      reminders: buildChoreReminders(reminderEnabled),
       extendedProperties: {
         private: {
           choreQuest: '1',
           points: String(Number(choreInput.points) || 25),
-          category: choreInput.category || 'General'
+          category: choreInput.category || 'General',
+          reminderEnabled: String(reminderEnabled)
         }
       }
     };
@@ -619,11 +545,13 @@ export class GoogleCalendarStore {
     const calId = await this.ensureCalendar();
     const encCal = encodeURIComponent(calId);
     const alignedStart = alignStartDate(choreInput.startDate || getTodayKey(), choreInput.schedule);
-    // Preserve timed vs all-day format when patching legacy timed events to avoid Google API 400 errors
-    const { start, end } =
-      choreInput.isAllDay === false
-        ? buildDateTimeRange(alignedStart, choreInput.reminderTime || '09:00', 30)
-        : buildAllDayRange(alignedStart);
+    const reminderTime = /^\d{2}:\d{2}$/.test(choreInput.reminderTime || '')
+      ? choreInput.reminderTime
+      : '09:00';
+    const reminderEnabled = choreInput.reminderEnabled !== false;
+    const range = buildDateTimeRange(alignedStart, reminderTime, 30);
+    const start = choreInput.isAllDay ? { date: null, ...range.start } : range.start;
+    const end = choreInput.isAllDay ? { date: null, ...range.end } : range.end;
     const rrule = buildRrule(choreInput.schedule);
 
     const payload = {
@@ -633,23 +561,29 @@ export class GoogleCalendarStore {
       end,
       transparency: 'transparent',
       recurrence: rrule ? [rrule] : [],
-      reminders: {
-        useDefault: false,
-        overrides: []
-      },
+      reminders: buildChoreReminders(reminderEnabled),
       extendedProperties: {
         private: {
           choreQuest: '1',
           points: String(Number(choreInput.points) || 25),
-          category: choreInput.category || 'General'
+          category: choreInput.category || 'General',
+          reminderEnabled: String(reminderEnabled)
         }
       }
     };
 
-    return this.apiFetch(`/calendars/${encCal}/events/${encodeURIComponent(choreInput.id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload)
-    });
+    try {
+      return await this.apiFetch(`/calendars/${encCal}/events/${encodeURIComponent(choreInput.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      });
+    } catch (err) {
+      if (err.message === 'TOKEN_EXPIRED' || !choreInput.isAllDay) throw err;
+      // Google Calendar occasionally rejects converting a legacy all-day series in place; recreate as timed
+      const created = await this.createChore({ ...choreInput, isAllDay: false });
+      await this.deleteChore(choreInput.id).catch(() => {});
+      return created;
+    }
   }
 
   async deleteChore(seriesId) {
@@ -665,14 +599,11 @@ export class GoogleCalendarStore {
     const encCal = encodeURIComponent(calId);
     const completedAt = completed ? timestampOverride || new Date().toISOString() : '';
 
-    // Individual chore events never carry reminders; mark completed instances green with ✓
+    // Silence completed occurrences so early completions don't trigger reminders; restore when unchecked
     const payload = {
       summary: completed ? `${COMPLETED_PREFIX}${occurrence.title}` : occurrence.title,
       colorId: completed ? '2' : null,
-      reminders: {
-        useDefault: false,
-        overrides: []
-      },
+      reminders: buildChoreReminders(!completed && occurrence.reminderEnabled !== false),
       extendedProperties: {
         private: {
           choreQuest: '1',
@@ -681,7 +612,8 @@ export class GoogleCalendarStore {
           skipped: 'false',
           skippedAt: '',
           points: String(Number(occurrence.points) || 25),
-          category: occurrence.category || 'General'
+          category: occurrence.category || 'General',
+          reminderEnabled: String(occurrence.reminderEnabled !== false)
         }
       }
     };
@@ -697,14 +629,11 @@ export class GoogleCalendarStore {
     const encCal = encodeURIComponent(calId);
     const skippedAt = skipped ? timestampOverride || new Date().toISOString() : '';
 
-    // Individual chore events never carry reminders; mark skipped instances grey with ⊘
+    // Silence skipped occurrences; restore when unskipped
     const payload = {
       summary: skipped ? `${SKIPPED_PREFIX}${occurrence.title}` : occurrence.title,
       colorId: skipped ? '8' : null,
-      reminders: {
-        useDefault: false,
-        overrides: []
-      },
+      reminders: buildChoreReminders(!skipped && occurrence.reminderEnabled !== false),
       extendedProperties: {
         private: {
           choreQuest: '1',
@@ -713,7 +642,8 @@ export class GoogleCalendarStore {
           skipped: String(skipped),
           skippedAt,
           points: String(Number(occurrence.points) || 25),
-          category: occurrence.category || 'General'
+          category: occurrence.category || 'General',
+          reminderEnabled: String(occurrence.reminderEnabled !== false)
         }
       }
     };
@@ -756,6 +686,7 @@ export class GoogleCalendarStore {
           title: occ.title,
           points: occ.points,
           category: occ.category,
+          reminderEnabled: occ.reminderEnabled !== false,
           completed: Boolean(occ.completed),
           completedAt: occ.completedAt || null,
           skipped: Boolean(occ.skipped),
@@ -810,7 +741,8 @@ export class GoogleCalendarStore {
           id: inst.id,
           title: snap.title,
           points: snap.points,
-          category: snap.category
+          category: snap.category,
+          reminderEnabled: snap.reminderEnabled
         };
 
         if (snap.completed && !alreadyCompleted) {
@@ -843,184 +775,58 @@ export class GoogleCalendarStore {
       }
     }
 
-    // Clean cached digest map entries prior to cutoffKey
-    for (const dk of Array.from(this.digestEvents.keys())) {
-      if (dk < cutoffKey) {
-        this.digestEvents.delete(dk);
-      }
-    }
-
     return { updatedSeriesCount, deletedEventsCount, restoredCount };
   }
 
   /**
-   * Keeps one Google Calendar notification event per day (over the next 14 days)
-   * containing all pending chores for that day. Serialized so rapid clicks never race.
+   * One-time cleanup: deletes leftover legacy digest events and upgrades any
+   * legacy all-day chores to timed events with per-chore popup notifications.
+   * Performs 0 API calls once migrated.
    */
-  syncDailyNotifications(args) {
-    this._pendingDigestArgs = args;
-    if (this._digestSyncPromise) {
-      return this._digestSyncPromise;
+  async migrateLegacyEvents(defaultReminderTime = '09:00') {
+    const digestIds = [...this.legacyDigestIds];
+    const allDayChores = [...this.legacyAllDaySeries];
+    if (digestIds.length === 0 && allDayChores.length === 0) {
+      return { deletedDigests: 0, upgradedChores: 0 };
     }
 
-    this._digestSyncPromise = (async () => {
-      try {
-        while (this._pendingDigestArgs) {
-          const nextArgs = this._pendingDigestArgs;
-          this._pendingDigestArgs = null;
-          await this._runDailyDigestSync(nextArgs);
-        }
-      } finally {
-        this._digestSyncPromise = null;
-      }
-    })();
-
-    return this._digestSyncPromise;
-  }
-
-  async _runDailyDigestSync({
-    occurrences,
-    todayKey = getTodayKey(),
-    enabled = true,
-    time = '09:00',
-    repeatHours = 0,
-    untilTime = '22:00',
-    nowTime = getCurrentLocalTimeStr()
-  }) {
     const calId = await this.ensureCalendar();
     const encCal = encodeURIComponent(calId);
+    const fallbackTime = /^\d{2}:\d{2}$/.test(defaultReminderTime || '')
+      ? defaultReminderTime
+      : '09:00';
 
-    // 1. Silence any legacy individual chore events that still have old per-task reminders
-    if (this.noisyMasterIds.length > 0) {
-      const toSilence = [...this.noisyMasterIds];
-      this.noisyMasterIds = [];
-      for (const id of toSilence) {
-        try {
-          await this.apiFetch(`/calendars/${encCal}/events/${encodeURIComponent(id)}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ reminders: { useDefault: false, overrides: [] } })
-          });
-        } catch (err) {
-          if (err.message === 'TOKEN_EXPIRED') throw err;
-        }
+    this.legacyDigestIds = [];
+    this.legacyAllDaySeries = [];
+
+    let deletedDigests = 0;
+    let upgradedChores = 0;
+
+    for (const id of digestIds) {
+      try {
+        await this.apiFetch(`/calendars/${encCal}/events/${encodeURIComponent(id)}`, {
+          method: 'DELETE'
+        });
+        deletedDigests++;
+      } catch (err) {
+        if (err.message === 'TOKEN_EXPIRED') throw err;
       }
     }
 
-    // 2. Compute desired daily digests & reminder slots
-    const desired = enabled ? buildDailyDigestPlan(occurrences, todayKey, DIGEST_HORIZON_DAYS) : new Map();
-    const slots = buildReminderSlots(time || '09:00', repeatHours, untilTime || '22:00');
-    const slotSet = new Set(slots);
-
-    // 3. Delete stale, past, disabled, out-of-schedule, or duplicate digest events
-    const existingByDaySlot = new Map(); // dk -> Map<slotTime, ev>
-    for (const [dk, evList] of [...this.digestEvents.entries()]) {
-      const wantThisDay = desired.has(dk);
-      if (!wantThisDay || dk < todayKey) {
-        for (const ev of evList) {
-          await this.apiFetch(`/calendars/${encCal}/events/${encodeURIComponent(ev.id)}`, {
-            method: 'DELETE'
-          }).catch((err) => {
-            if (err.message === 'TOKEN_EXPIRED') throw err;
-          });
-        }
-        this.digestEvents.delete(dk);
-        continue;
-      }
-
-      const daySlotMap = new Map();
-      const kept = [];
-      for (const ev of evList) {
-        const slotKey = ev.extendedProperties?.private?.digestSlot || extractTime(ev.start);
-        if (!slotSet.has(slotKey) || daySlotMap.has(slotKey)) {
-          await this.apiFetch(`/calendars/${encCal}/events/${encodeURIComponent(ev.id)}`, {
-            method: 'DELETE'
-          }).catch((err) => {
-            if (err.message === 'TOKEN_EXPIRED') throw err;
-          });
-        } else {
-          daySlotMap.set(slotKey, ev);
-          kept.push(ev);
-        }
-      }
-      existingByDaySlot.set(dk, daySlotMap);
-      this.digestEvents.set(dk, kept);
-    }
-
-    // 4. Create or update digest events per slot
-    for (const [dk, item] of desired.entries()) {
-      const daySlotMap = existingByDaySlot.get(dk) || new Map();
-      const nextEvList = [];
-
-      for (let i = 0; i < slots.length; i++) {
-        const slotTime = slots[i];
-        const existing = daySlotMap.get(slotTime) || null;
-        const isPastToday = dk === todayKey && slotTime < nowTime;
-
-        if (isPastToday) {
-          // Avoid creating past events or patching already-fired slots (prevents stale re-popups)
-          if (existing) nextEvList.push(existing);
-          continue;
-        }
-
-        const slotSummary = i === 0 ? item.summary : `Reminder — ${item.summary}`;
-        const { start, end } = buildDateTimeRange(dk, slotTime, 15);
-        const payload = {
-          summary: slotSummary,
-          description: item.description,
-          start,
-          end,
-          colorId: '9',
-          transparency: 'transparent',
-          reminders: {
-            useDefault: false,
-            overrides: [{ method: 'popup', minutes: 0 }]
-          },
-          extendedProperties: {
-            private: {
-              choreQuest: '1',
-              choreQuestDigest: '1',
-              digestDate: dk,
-              digestSlot: slotTime
-            }
-          }
-        };
-
-        if (existing) {
-          const unchanged =
-            existing.summary === slotSummary &&
-            (existing.description || '') === item.description &&
-            extractTime(existing.start) === slotTime &&
-            existing.extendedProperties?.private?.digestSlot === slotTime &&
-            hasPopupReminder(existing);
-
-          if (unchanged) {
-            nextEvList.push(existing);
-            continue;
-          }
-
-          const patched = await this.apiFetch(
-            `/calendars/${encCal}/events/${encodeURIComponent(existing.id)}`,
-            {
-              method: 'PATCH',
-              body: JSON.stringify(payload)
-            }
-          );
-          nextEvList.push(patched || { ...existing, ...payload });
-        } else {
-          const created = await this.apiFetch(`/calendars/${encCal}/events`, {
-            method: 'POST',
-            body: JSON.stringify(payload)
-          });
-          nextEvList.push(created || payload);
-        }
-      }
-
-      if (nextEvList.length > 0) {
-        this.digestEvents.set(dk, nextEvList);
-      } else {
-        this.digestEvents.delete(dk);
+    for (const chore of allDayChores) {
+      try {
+        await this.updateChore({
+          ...chore,
+          reminderTime: fallbackTime,
+          reminderEnabled: chore.reminderEnabled !== false
+        });
+        upgradedChores++;
+      } catch (err) {
+        if (err.message === 'TOKEN_EXPIRED') throw err;
       }
     }
+
+    return { deletedDigests, upgradedChores };
   }
 
   async migrateLocalChores(localSeries) {

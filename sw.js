@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chore-quest-v14';
+const CACHE_NAME = 'chore-quest-v17';
 const APP_SHELL = [
   './',
   './index.html',
@@ -13,7 +13,8 @@ const APP_SHELL = [
   './js/importExport.js',
   './icons/icon.svg',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {

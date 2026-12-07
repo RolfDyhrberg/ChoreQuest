@@ -39,7 +39,9 @@ export function exportChoresToJson(series) {
           ...(c.schedule.type === 'monthly_day' ? { monthDay: Number(c.schedule.monthDay) || 1 } : {})
         },
         ...(rrule ? { rrule } : { rrule: 'ONCE' }),
-        startDate: c.startDate || getTodayKey()
+        startDate: c.startDate || getTodayKey(),
+        reminderTime: c.reminderTime || '09:00',
+        reminderEnabled: c.reminderEnabled !== false
       };
     })
   };
@@ -51,7 +53,7 @@ export function exportChoresToJson(series) {
  * Exports all chore series as RFC 4180 CSV (easy to bulk-edit in Excel / Google Sheets).
  */
 export function exportChoresToCsv(series) {
-  const headers = ['title', 'category', 'points', 'rrule', 'startDate'];
+  const headers = ['title', 'category', 'points', 'rrule', 'startDate', 'reminderTime', 'reminderEnabled'];
 
   const rows = [headers.join(',')];
   for (const c of series) {
@@ -60,7 +62,9 @@ export function exportChoresToCsv(series) {
       c.category || 'General',
       String(Number(c.points) || 25),
       buildRrule(c.schedule) || 'ONCE',
-      c.startDate || getTodayKey()
+      c.startDate || getTodayKey(),
+      c.reminderTime || '09:00',
+      String(c.reminderEnabled !== false)
     ];
     rows.push(cols.map(escapeCsvCell).join(','));
   }
@@ -258,7 +262,7 @@ function normalizeChoreList(rawItems) {
     const points = Number.isFinite(pointsNum) && pointsNum > 0 ? Math.min(500, pointsNum) : 25;
 
     const rawCat = String(raw.category || 'General').trim();
-    const category = VALID_CATEGORIES.has(rawCat) ? rawCat : 'General';
+    const category = rawCat ? rawCat.slice(0, 40) : 'General';
 
     const rawTime = String(raw.reminderTime || '09:00').trim();
     const reminderTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : '09:00';
@@ -296,21 +300,27 @@ export function createSampleTemplateJson() {
           category: 'Bathroom',
           points: 25,
           rrule: 'RRULE:FREQ=MONTHLY;BYDAY=3MO',
-          startDate: today
+          startDate: today,
+          reminderTime: '09:00',
+          reminderEnabled: true
         },
         {
           title: 'Take out trash & recycling',
           category: 'Kitchen',
           points: 10,
           rrule: 'RRULE:FREQ=WEEKLY;BYDAY=TH',
-          startDate: today
+          startDate: today,
+          reminderTime: '18:00',
+          reminderEnabled: true
         },
         {
           title: 'Descale coffee maker',
           category: 'Kitchen',
           points: 50,
           rrule: 'RRULE:FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=1',
-          startDate: today
+          startDate: today,
+          reminderTime: '10:00',
+          reminderEnabled: true
         }
       ]
     },

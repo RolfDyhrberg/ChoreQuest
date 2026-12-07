@@ -17,10 +17,7 @@ const DEFAULT_SETTINGS = {
   weeklyGoal: 200,
   soundEnabled: true,
   theme: 'auto', // 'auto' | 'light' | 'dark'
-  dailyReminderEnabled: true,
-  dailyReminderTime: '09:00',
-  dailyReminderRepeatHours: 6, // 0 = off, or hours between follow-up reminders
-  dailyReminderUntil: '22:00',
+  defaultReminderTime: '09:00',
   customAreas: [],
   settingsUpdatedAt: 0
 };
@@ -28,7 +25,13 @@ const DEFAULT_SETTINGS = {
 export function loadSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    return raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : { ...DEFAULT_SETTINGS };
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed = JSON.parse(raw);
+    const merged = { ...DEFAULT_SETTINGS, ...parsed };
+    if (!parsed.defaultReminderTime && /^\d{2}:\d{2}$/.test(parsed.dailyReminderTime || '')) {
+      merged.defaultReminderTime = parsed.dailyReminderTime;
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

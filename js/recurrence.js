@@ -389,10 +389,7 @@ export function getNextOccurrence(chore, fromDateKey = getTodayKey()) {
 }
 
 // Generate an RFC 5545 .ics calendar file for manual import into Google/Apple Calendar
-export function generateIcs(
-  chores,
-  { dailyReminderEnabled = true, dailyReminderTime = '09:00', todayKey = getTodayKey() } = {}
-) {
+export function generateIcs(chores, { defaultReminderTime = '09:00', todayKey = getTodayKey() } = {}) {
   const nowStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const lines = [
     'BEGIN:VCALENDAR',
@@ -404,63 +401,38 @@ export function generateIcs(
 
   for (const chore of chores) {
     const startKey = alignStartDate(chore.startDate || todayKey, chore.schedule);
-    const endKey = addDays(startKey, 1);
     const rrule = buildRrule(chore.schedule);
     const uid = `${chore.id}@chorequest.local`;
+    const timeStr = /^\d{2}:\d{2}$/.test(chore.reminderTime || '')
+      ? chore.reminderTime
+      : defaultReminderTime;
+    const [hh, mm] = timeStr.split(':').map((n) => parseInt(n, 10) || 0);
+    const startH = String(hh).padStart(2, '0');
+    const startM = String(mm).padStart(2, '0');
+    const endTotalMins = hh * 60 + mm + 30;
+    const endH = String(Math.floor(endTotalMins / 60) % 24).padStart(2, '0');
+    const endM = String(endTotalMins % 60).padStart(2, '0');
+    const endKey = endTotalMins >= 24 * 60 ? addDays(startKey, 1) : startKey;
 
     lines.push('BEGIN:VEVENT');
     lines.push(`UID:${uid}`);
     lines.push(`DTSTAMP:${nowStamp}`);
-    lines.push(`DTSTART;VALUE=DATE:${startKey.replace(/-/g, '')}`);
-    lines.push(`DTEND;VALUE=DATE:${endKey.replace(/-/g, '')}`);
+    lines.push(`DTSTART:${startKey.replace(/-/g, '')}T${startH}${startM}00`);
+    lines.push(`DTEND:${endKey.replace(/-/g, '')}T${endH}${endM}00`);
     if (rrule) {
       lines.push(rrule);
     }
     lines.push(`SUMMARY:${escapeIcsText(chore.title)}`);
     lines.push(`DESCRIPTION:${escapeIcsText(`${chore.points} pts · ${describeSchedule(chore.schedule)}`)}`);
     lines.push('TRANSP:TRANSPARENT');
-    lines.push('END:VEVENT');
-  }
-
-  if (dailyReminderEnabled) {
-    const horizonEnd = addDays(todayKey, 14);
-    const byDate = new Map();
-    for (const chore of chores) {
-      const dates = expandOccurrences(chore, todayKey, horizonEnd);
-      for (const dk of dates) {
-        if (!byDate.has(dk)) byDate.set(dk, []);
-        byDate.get(dk).push(chore);
-      }
-    }
-
-    const [hh, mm] = (dailyReminderTime || '09:00').split(':').map((n) => n.padStart(2, '0'));
-    const endDate = new Date(2000, 0, 1, Number(hh), Number(mm) + 15);
-    const eh = String(endDate.getHours()).padStart(2, '0');
-    const em = String(endDate.getMinutes()).padStart(2, '0');
-
-    for (const [dk, items] of [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-      const sorted = [...items].sort((a, b) => a.title.localeCompare(b.title));
-      const titles = sorted.map((c) => c.title);
-      const summary =
-        titles.length === 1 ? `Chore: ${titles[0]}` : `Chores (${titles.length}): ${titles.join(', ')}`;
-      const desc = `Tasks to complete:\n${sorted.map((c) => `• ${c.title} (${c.points} pts)`).join('\n')}\n\nManaged by Chore Quest`;
-      const compactDate = dk.replace(/-/g, '');
-
-      lines.push('BEGIN:VEVENT');
-      lines.push(`UID:digest-${dk}@chorequest.local`);
-      lines.push(`DTSTAMP:${nowStamp}`);
-      lines.push(`DTSTART:${compactDate}T${hh}${mm}00`);
-      lines.push(`DTEND:${compactDate}T${eh}${em}00`);
-      lines.push(`SUMMARY:${escapeIcsText(summary)}`);
-      lines.push(`DESCRIPTION:${escapeIcsText(desc)}`);
-      lines.push('TRANSP:TRANSPARENT');
+    if (chore.reminderEnabled !== false) {
       lines.push('BEGIN:VALARM');
       lines.push('TRIGGER:PT0M');
       lines.push('ACTION:DISPLAY');
-      lines.push(`DESCRIPTION:${escapeIcsText(summary)}`);
+      lines.push(`DESCRIPTION:${escapeIcsText(chore.title)}`);
       lines.push('END:VALARM');
-      lines.push('END:VEVENT');
     }
+    lines.push('END:VEVENT');
   }
 
   lines.push('END:VCALENDAR');
